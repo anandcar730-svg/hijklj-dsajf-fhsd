@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workmate Client Converter</title>
+<style>
+/* VOICE: plain working tool. IDEA: a three-step upload form. PICTURE: live counts and preview table.
+   COLOUR: white, ink, one blue accent. TYPE: system sans. LAYOUT: one column of numbered steps. */
+:root{color-scheme:light dark;--bg:light-dark(#f6f7f9,#12151a);--card:light-dark(#fff,#1b2028);--ink:light-dark(#141821,#e8ebf0);--mut:light-dark(#5b6472,#9aa3b2);--line:light-dark(#dfe3e9,#2c333e);--acc:#1f5fd6;--bad:#c0392b;--ok:#1e8e4e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1100px;margin:auto;padding:24px 16px 60px}
+h1{font-size:30px;line-height:1.1;margin:0 0 6px}h2{font-size:19px;margin:0 0 10px}
+p.lead{color:var(--mut);margin:0 0 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px;margin-bottom:16px}
+.n{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--acc);color:#fff;font-size:14px;margin-right:8px}
+.hint{color:var(--mut);font-size:14px;margin:4px 0 10px}
+input[type=file]{font-size:15px}
+input[type=text],input[type=number]{font-size:16px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);width:100%}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+label.f{font-size:14px;color:var(--mut);display:block}
+button{font-size:16px;padding:10px 16px;min-height:44px;border-radius:8px;border:1px solid var(--acc);background:var(--acc);color:#fff;cursor:pointer;margin:4px 8px 4px 0}
+button.sec{background:transparent;color:var(--acc)}button:disabled{opacity:.4;cursor:default}
+button:focus-visible,input:focus-visible{outline:3px solid #8db3ff;outline-offset:2px}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin:10px 0}
+.stat{border:1px solid var(--line);border-radius:8px;padding:10px}.stat b{display:block;font-size:26px}.stat span{font-size:13px;color:var(--mut)}
+.scroll{overflow-x:auto;max-height:420px;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;font-size:13px;width:100%}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{position:sticky;top:0;background:var(--card)}td.bad{color:var(--bad)}
+.tabs button{margin-right:4px}.msg{font-size:14px;margin-top:8px}.ok{color:var(--ok)}.err{color:var(--bad)}
+</style>
+</head>
+<body>
+<main>
+<h1>Workmate client converter</h1>
+<p class="lead">Turns your box-holder sheet into Workmate's Client upload file, in the exact column order Workmate reads. It also skips customers who are already in Workmate, so uploads don't create duplicates. Everything runs in this page; nothing is sent anywhere.</p>
+
+<section class="card">
+<h2><span class="n">1</span>Your sheet</h2>
+<p class="hint">In Google Sheets: File → Download → Comma-separated values (.csv), then choose it here.</p>
+<input type="file" id="fSheet" accept=".csv,text/csv">
+<div class="grid" style="margin-top:12px">
+<div><label class="f" for="stat">Status to include</label><input type="text" id="stat" value="Active"></div>
+<div><label class="f" for="vr">View Right (0 Public, 1 Team, 2 Manager)</label><input type="number" id="vr" value="2" min="0" max="2"></div>
+</div>
+</section>
+
+<section class="card">
+<h2><span class="n">2</span>User Id for each category</h2>
+<p class="hint">Rows whose category has no User Id here are left out and listed separately. Category Id stays empty.</p>
+<div class="grid" id="map"></div>
+<button class="sec" id="addCat" type="button">Add a category</button>
+</section>
+
+<section class="card">
+<h2><span class="n">3</span>Workmate's current client list (recommended)</h2>
+<p class="hint">In Workmate: Manage → Client List → Export, then choose that file. Customers whose box number already exists in Workmate are skipped.</p>
+<input type="file" id="fWm" accept=".csv,text/csv">
+<div class="msg" id="wmMsg"></div>
+</section>
+
+<section class="card">
+<h2><span class="n">4</span>Result</h2>
+<div class="stats" id="stats"><div class="stat"><b>–</b><span>Choose your sheet to start</span></div></div>
+<button id="dl" disabled>Download upload file (.csv)</button>
+<button class="sec" id="dlSkip" disabled>Download skipped rows (.csv)</button>
+<button class="sec" id="cp" disabled>Copy upload file</button>
+<div class="msg" id="msg"></div>
+<div class="tabs" style="margin:12px 0 8px">
+<button class="sec" data-t="up" type="button">To upload</button><button class="sec" data-t="sk" type="button">Skipped</button>
+</div>
+<div class="scroll"><table id="tbl"></table></div>
+</section>
+</main>
+<script>
+{
+const HEAD=['Name','Contact No','Email','Contact Person','City','Address','Latitude','Longitude','User Id(workmate id of a field user associated with client)','Category Id','View Right(Public=0; Team=1; Manager=2)','Remarks'];
+const DEF={'1':'10562','2':'10801','3':'10560','4':'10376','5':'15216','nano':'45018','senior':'','f':''};
+const CAT=new Set(['1','2','3','4','5','nano','senior','f']);
+const AREA=new Set(['nta','nda','ktda','tvm','kl','klm','cry','vlnd','ndd','ktkra']);
+const $=id=>document.getElementById(id);
+let sheet=null,wm=null,res={up:[],sk:[]},view='up';
+
+function parseCSV(t){const rows=[];let r=[],f='',q=false;for(let i=0;i<t.length;i++){const c=t[i];
+ if(q){if(c=='"'){if(t[i+1]=='"'){f+='"';i++}else q=false}else f+=c}
+ else if(c=='"')q=true;else if(c==','){r.push(f);f=''}else if(c=='\n'||c=='\r'){if(c=='\r'&&t[i+1]=='\n')i++;r.push(f);rows.push(r);r=[];f=''}else f+=c}
+ if(f!==''||r.length){r.push(f);rows.push(r)}return rows}
+const clean=s=>String(s??'').replace(/\s+/g,' ').trim();
+const toCSV=rows=>rows.map(r=>r.map(v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}).join(',')).join('\r\n');
+function phone(s){let m=String(s).replace(/\D/g,'');if(m.length==12&&m.startsWith('91'))m=m.slice(2);return m.length==10&&/[6-9]/.test(m[0])?m:null}
+
+function drawMap(){const keys=Object.keys(DEF);$('map').innerHTML=keys.map(k=>`<div><label class="f" for="m_${k}">Category ${k}</label><input type="text" id="m_${k}" data-k="${k}" value="${DEF[k]}"></div>`).join('');
+ $('map').querySelectorAll('input').forEach(i=>i.addEventListener('input',()=>{DEF[i.dataset.k]=i.value.trim();run()}))}
+$('addCat').addEventListener('click',()=>{const n=document.createElement('div');n.innerHTML='<label class="f">New category name</label><input type="text" placeholder="e.g. 6">';
+ const inp=n.querySelector('input');inp.addEventListener('change',()=>{const k=inp.value.trim().toLowerCase();if(k&&!(k in DEF)){DEF[k]='';CAT.add(k);drawMap();run()}});$('map').appendChild(n);inp.focus()});
+
+function convert(){
+ const want=$('stat').value.trim().toLowerCase(),vr=$('vr').value;
+ const wmBoxes=new Set(),wmNames=new Set();
+ if(wm){const h=wm[0].map(x=>x.toLowerCase());const ni=h.indexOf('name');(wm.slice(1)).forEach(r=>{const n=clean(r[ni]).toLowerCase();if(!n)return;wmNames.add(n);const b=n.match(/^(\d{3,6})\b/);if(b)wmBoxes.add(b[1])})}
+ const up=[],sk=[],seen=new Map();
+ sheet.forEach((raw,i)=>{const c=raw.map(clean);while(c.length<26)c.push('');
+  if(c[3].toLowerCase()!==want)return;
+  const why=[],nm=c[6],bx=v=>(v.match(/^(\d{3,6})\b/)||[])[1]||'',box=bx(c[5])||bx(nm);
+  let cat=CAT.has(c[8].toLowerCase())?c[8]:(CAT.has(c[7].toLowerCase())?c[7]:'');
+  let ai=[9,10,11].find(j=>c[j].length>4&&c[j].toLowerCase()!='unassigned'&&/[a-z]/i.test(c[j]));
+  let addr='',lm='',po='';
+  if(ai===undefined)why.push('no address');else{addr=c[ai];const mid=[];for(let j=ai+1;j<c.length;j++){const v=c[j];if(AREA.has(v.toLowerCase())||phone(v)||v.startsWith('http'))break;if(v)mid.push(v)}
+   if(mid.length){po=mid.pop();lm=mid.join(', ')}else why.push('no post office')}
+  const ph=[];for(const v of c.slice(12,22)){const p=phone(v);if(p&&!ph.includes(p))ph.push(p)}
+  if(!ph.length)why.push('no mobile');
+  let lat='',lng='';for(let j=12;j<c.length-1;j++){if(/^[89]\.\d+$/.test(c[j])&&/^7[67]\.\d+$/.test(c[j+1])){lat=(+c[j]).toFixed(6);lng=(+c[j+1]).toFixed(6);break}}
+  if(!lat)why.push('no lat/long');
+  if(!box)why.push('no box no');
+  const name=(c[5]+' '+nm).trim(),uid=DEF[cat.toLowerCase()]||'';
+  const row={sheetRow:i+1,box,cat,out:[name,ph.slice(0,2).join(' '),'','',po,addr+(lm?', Near: '+lm:''),lat,lng,uid,'',vr,''],why};
+  if(!uid){row.skip='no User Id for category "'+(cat||'blank')+'"'}
+  else if(box&&wmBoxes.has(box)){row.skip='box no already in Workmate'}
+  else if(!box&&wmNames.has(name.toLowerCase())){row.skip='name already in Workmate'}
+  if(box&&seen.has(box)){const prev=seen.get(box);if(!prev.skip){prev.skip='older duplicate of box no in sheet'}}
+  if(box)seen.set(box,row);
+  (row.skip?sk:up).push(row)});
+ // a later duplicate moved an earlier row to skipped
+ return {up:up.filter(r=>!r.skip),sk:sk.concat(up.filter(r=>r.skip))}}
+
+function render(){const rows=res[view];const t=$('tbl');
+ const head=view=='up'?['Sheet row'].concat(HEAD.slice(0,9).map(h=>h.split('(')[0]),['Check']):['Sheet row','Name','Category','Reason skipped','Check'];
+ const esc=s=>String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+ t.innerHTML='<tr>'+head.map(h=>`<th>${esc(h)}</th>`).join('')+'</tr>'+rows.slice(0,500).map(r=>view=='up'
+  ?`<tr><td>${r.sheetRow}</td>${r.out.slice(0,9).map(v=>`<td>${esc(v)}</td>`).join('')}<td class="${r.why.length?'bad':''}">${esc(r.why.join(', ')||'OK')}</td></tr>`
+  :`<tr><td>${r.sheetRow}</td><td>${esc(r.out[0])}</td><td>${esc(r.cat||'–')}</td><td>${esc(r.skip)}</td><td>${esc(r.why.join(', '))}</td></tr>`).join('')
+  +(rows.length>500?`<tr><td colspan="12">…and ${rows.length-500} more in the download</td></tr>`:'')}
+
+function run(){if(!sheet)return;res=convert();const warn=res.up.filter(r=>r.why.length).length;
+ $('stats').innerHTML=[[res.up.length,'rows to upload'],[warn,'to upload, with gaps to check'],[res.sk.length,'skipped'],[res.sk.filter(r=>/Workmate/.test(r.skip)).length,'already in Workmate']].map(([b,s])=>`<div class="stat"><b>${b}</b><span>${s}</span></div>`).join('');
+ ['dl','dlSkip','cp'].forEach(id=>$(id).disabled=false);$('msg').textContent=wm?'':'Tip: add Workmate\'s client export in step 3 so customers already in Workmate are skipped.';$('msg').className='msg';render()}
+
+function readFile(inp,cb){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>cb(parseCSV(String(r.result).replace(/^﻿/,'')));r.readAsText(f)}
+$('fSheet').addEventListener('change',e=>readFile(e.target,d=>{sheet=d;run()}));
+$('fWm').addEventListener('change',e=>readFile(e.target,d=>{if(!d[0]||!d[0].map(x=>x.toLowerCase()).includes('name')){$('wmMsg').textContent='This file has no "name" column. Use the Client List export from Workmate.';$('wmMsg').className='msg err';return}
+ wm=d;$('wmMsg').textContent=(d.length-1)+' Workmate clients loaded.';$('wmMsg').className='msg ok';run()}));
+['stat','vr'].forEach(id=>$(id).addEventListener('input',run));
+document.querySelectorAll('[data-t]').forEach(b=>b.addEventListener('click',()=>{view=b.dataset.t;render()}));
+
+function save(name,text){try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+text],{type:'text/csv'}));a.download=name;document.body.appendChild(a);a.click();a.remove();
+ $('msg').textContent='Saved '+name+'. If nothing downloaded, use Copy and paste into a new sheet.';$('msg').className='msg ok'}catch(e){$('msg').textContent='Download blocked here. Use Copy instead.';$('msg').className='msg err'}}
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+$('dl').addEventListener('click',()=>save('Workmate_Clients_'+today()+'.csv',toCSV([HEAD].concat(res.up.map(r=>r.out)))));
+$('dlSkip').addEventListener('click',()=>save('Skipped_'+today()+'.csv',toCSV([['Sheet row','Name','Category','Reason skipped','Check']].concat(res.sk.map(r=>[r.sheetRow,r.out[0],r.cat,r.skip,r.why.join('; ')])))));
+$('cp').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(toCSV([HEAD].concat(res.up.map(r=>r.out))));$('msg').textContent='Copied. Paste into a new sheet and download it as CSV.';$('msg').className='msg ok'}catch(e){$('msg').textContent='Copy was blocked by the browser.';$('msg').className='msg err'}});
+drawMap();render();
+}
+</script>
+</body>
+</html>
